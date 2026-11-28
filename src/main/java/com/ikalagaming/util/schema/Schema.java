@@ -424,4 +424,132 @@ public record Schema(@NonNull String name, @NonNull List<Field> fields) {
         }
         return out;
     }
+
+    /**
+     * An ID a file names in a field that refers to another kind.
+     *
+     * @param path Where it is, like {@code density.args[1].id} or {@code tags[0]}.
+     * @param refersTo The kind it names, like {@code materials}.
+     * @param id The ID as written.
+     */
+    public record Reference(@NonNull String path, @NonNull String refersTo, @NonNull String id) {}
+
+    /**
+     * The IDs a file names in its reference fields and lists of references, nested ones too, in the
+     * file's order. Values of the wrong shape are passed over, as reading them would find.
+     *
+     * @param raw The file's keys and values, as read.
+     * @return The references.
+     */
+    public List<Reference> references(@NonNull Map<String, Object> raw) {
+        final List<Reference> out = new ArrayList<>();
+        referencesIn(this, raw, "", out, null);
+        return out;
+    }
+
+    /**
+     * Gather the references in an object.
+     *
+     * @param schema The object's fields.
+     * @param raw Its keys and values.
+     * @param prefix Its path, with a trailing period, or empty.
+     * @param out Gets the references.
+     * @param skip A key that is not a field, or null.
+     */
+    private static void referencesIn(
+            Schema schema,
+            Map<?, ?> raw,
+            String prefix,
+            List<Reference> out,
+            @Nullable String skip) {
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            final String key = String.valueOf(entry.getKey());
+            final Field field = key.equals(skip) ? null : schema.field(key);
+            if (field != null) {
+                referencesOf(field, entry.getValue(), prefix + key, out);
+            }
+        }
+    }
+
+    /**
+     * Gather the references in one value.
+     *
+     * @param field Its field.
+     * @param raw The value.
+     * @param path Where it is.
+     * @param out Gets the references.
+     */
+    private static void referencesOf(
+            Field field, @Nullable Object raw, String path, List<Reference> out) {
+        final Field.Shape shape = field.shape();
+        switch (field.kind()) {
+            case REFERENCE -> {
+                if (raw instanceof String id && field.refersTo() != null && !id.isBlank()) {
+                    out.add(new Reference(path, field.refersTo(), id));
+                }
+            }
+            case TEXT_LIST -> {
+                if (raw instanceof List<?> list && field.refersTo() != null) {
+                    for (int i = 0; i < list.size(); ++i) {
+                        if (list.get(i) instanceof String id && !id.isBlank()) {
+                            out.add(new Reference(path + "[" + i + "]", field.refersTo(), id));
+                        }
+                    }
+                }
+            }
+            case OBJECT -> {
+                final Schema schema = shape == null ? null : shape.objectSchema();
+                if (raw instanceof Map<?, ?> map && schema != null) {
+                    referencesIn(schema, map, path + ".", out, null);
+                }
+            }
+            case LIST -> {
+                if (raw instanceof List<?> list && shape != null && shape.element() != null) {
+                    for (int i = 0; i < list.size(); ++i) {
+                        referencesOf(
+                                shape.element().named(field.name()),
+                                list.get(i),
+                                path + "[" + i + "]",
+                                out);
+                    }
+                }
+            }
+            case MAP -> {
+                if (raw instanceof Map<?, ?> map && shape != null && shape.element() != null) {
+                    for (Map.Entry<?, ?> entry : map.entrySet()) {
+                        final String key = String.valueOf(entry.getKey());
+                        referencesOf(
+                                shape.element().named(key),
+                                entry.getValue(),
+                                path + "." + key,
+                                out);
+                    }
+                }
+            }
+            case TYPED -> {
+                final Variants variants = shape == null ? null : shape.variants();
+                if (raw instanceof Map<?, ?> map
+                        && variants != null
+                        && map.get(variants.key()) instanceof String name) {
+                    final Schema schema = variants.schemaOf(name).orElse(null);
+                    if (schema != null) {
+                        referencesIn(schema, map, path + ".", out, variants.key());
+                    }
+                }
+            }
+            case UNION -> {
+                if (shape != null) {
+                    for (Field alternative : shape.alternatives()) {
+                        if (fits(alternative, raw)) {
+                            referencesOf(alternative.named(field.name()), raw, path, out);
+                            return;
+                        }
+                    }
+                }
+            }
+            default -> {
+                // Text, numbers and the like name nothing
+            }
+        }
+    }
 }

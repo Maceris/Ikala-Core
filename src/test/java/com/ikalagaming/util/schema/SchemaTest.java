@@ -126,6 +126,39 @@ class SchemaTest {
     }
 
     @Test
+    void referencesAreFoundWithTheirPaths() {
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("material", "stone");
+        block.put("tags", List.of("solid", "hot"));
+        block.put("light", 3);
+        assertEquals(
+                List.of(
+                        new Schema.Reference("material", "materials", "stone"),
+                        new Schema.Reference("tags[0]", "tags", "solid"),
+                        new Schema.Reference("tags[1]", "tags", "hot")),
+                BLOCK.references(block));
+
+        final Schema file = Schema.of("file", Field.typed("root", NODES, "The node"));
+        final Map<String, Object> raw =
+                Map.of(
+                        "root",
+                        Map.of(
+                                "type",
+                                "add",
+                                "args",
+                                List.of(
+                                        2,
+                                        "a:b",
+                                        Map.of("type", "add", "args", List.of("a:c")),
+                                        Map.of("type", "bogus", "id", "a:d"))));
+        assertEquals(
+                List.of(
+                        new Schema.Reference("root.args[1]", "nodes", "a:b"),
+                        new Schema.Reference("root.args[2].args[0]", "nodes", "a:c")),
+                file.references(raw));
+    }
+
+    @Test
     void onlyWhatDiffersIsWritten() {
         final Map<String, Object> values = new LinkedHashMap<>();
         values.put("light", 0.0);
