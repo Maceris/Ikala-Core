@@ -151,6 +151,8 @@ public class Launcher {
                         "STOP_MESSAGE", Launcher.bundle, "Type '%s' to exit the program\n");
         System.out.printf(stopMessage, Launcher.stopCommand);
         Thread inputThread = new Thread(Launcher::readInput, "CmdInput");
+        // A daemon, so a read waiting for a line never keeps the program from exiting
+        inputThread.setDaemon(true);
         inputThread.start();
 
         Launcher.mainLoop();
@@ -297,12 +299,10 @@ public class Launcher {
         String input;
         do {
             try {
-                while (!br.ready()) {
-                    Thread.sleep(200);
-                }
+                // Waits for a line rather than polling ready(), which on some consoles and pipes
+                // throws and swallows an exception every time it is asked
                 input = br.readLine();
-            } catch (InterruptedException | IOException e) {
-                Thread.currentThread().interrupt();
+            } catch (IOException e) {
                 return;
             }
             if (input == null) {
