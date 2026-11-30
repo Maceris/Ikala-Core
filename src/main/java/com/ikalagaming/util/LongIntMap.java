@@ -44,12 +44,47 @@ public final class LongIntMap {
     private int size;
 
     /**
+     * The table size in use less one. The arrays may be longer after {@link #reset}; slots past the
+     * mask are left as they were and never read.
+     */
+    private int mask;
+
+    /**
      * Make a map.
      *
      * @param expected About how many keys it will hold.
      */
     public LongIntMap(int expected) {
-        allocate(Integer.highestOneBit(Math.max(MIN_CAPACITY, expected << LOAD_SHIFT) - 1) << 1);
+        allocate(capacityFor(expected));
+    }
+
+    /**
+     * The table size for about so many keys.
+     *
+     * @param expected About how many keys.
+     * @return A power of two.
+     */
+    private static int capacityFor(int expected) {
+        return Integer.highestOneBit(Math.max(MIN_CAPACITY, expected << LOAD_SHIFT) - 1) << 1;
+    }
+
+    /**
+     * Take every key out and size the table for about so many keys, keeping the arrays when they
+     * are long enough, so a map kept for reuse costs only the part it uses.
+     *
+     * @param expected About how many keys it will hold.
+     * @return This map.
+     */
+    public LongIntMap reset(int expected) {
+        final int capacity = capacityFor(expected);
+        if (capacity > keys.length) {
+            allocate(capacity);
+        } else {
+            Arrays.fill(used, 0, capacity, false);
+            mask = capacity - 1;
+        }
+        size = 0;
+        return this;
     }
 
     /**
@@ -61,6 +96,7 @@ public final class LongIntMap {
         keys = new long[capacity];
         values = new int[capacity];
         used = new boolean[capacity];
+        mask = capacity - 1;
     }
 
     /**
@@ -86,7 +122,6 @@ public final class LongIntMap {
      * @return The slot.
      */
     private int slot(long key) {
-        final int mask = keys.length - 1;
         int i = mix(key) & mask;
         while (used[i] && keys[i] != key) {
             i = (i + 1) & mask;
@@ -127,7 +162,7 @@ public final class LongIntMap {
         if (used[i]) {
             return values[i];
         }
-        if ((size + 1) << LOAD_SHIFT > keys.length) {
+        if ((size + 1) << LOAD_SHIFT > mask + 1) {
             grow();
             i = slot(key);
         }
@@ -147,7 +182,7 @@ public final class LongIntMap {
     public void put(long key, int value) {
         int i = slot(key);
         if (!used[i]) {
-            if ((size + 1) << LOAD_SHIFT > keys.length) {
+            if ((size + 1) << LOAD_SHIFT > mask + 1) {
                 grow();
                 i = slot(key);
             }
@@ -166,7 +201,6 @@ public final class LongIntMap {
      * @return Its value, or {@link #MISSING} if it wasn't there.
      */
     public int remove(long key) {
-        final int mask = keys.length - 1;
         int hole = slot(key);
         if (!used[hole]) {
             return MISSING;
@@ -197,8 +231,9 @@ public final class LongIntMap {
         final long[] oldKeys = keys;
         final int[] oldValues = values;
         final boolean[] oldUsed = used;
-        allocate(keys.length << 1);
-        for (int i = 0; i < oldKeys.length; ++i) {
+        final int oldCapacity = mask + 1;
+        allocate(oldCapacity << 1);
+        for (int i = 0; i < oldCapacity; ++i) {
             if (oldUsed[i]) {
                 final int j = slot(oldKeys[i]);
                 used[j] = true;
@@ -210,7 +245,7 @@ public final class LongIntMap {
 
     /** Take every key out, keeping the room, so the map can be filled again without allocating. */
     public void clear() {
-        Arrays.fill(used, false);
+        Arrays.fill(used, 0, mask + 1, false);
         size = 0;
     }
 
