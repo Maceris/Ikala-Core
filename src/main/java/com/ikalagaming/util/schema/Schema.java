@@ -75,18 +75,54 @@ public record Schema(@NonNull String name, @NonNull List<Field> fields) {
      * @param schema The schema.
      * @param given The values the file gives for known fields, converted, by name in field order.
      * @param unknown The file's other keys and their values as read, which writers keep.
+     * @param raw Every key of the file and its value as read, in the file's order, values that
+     *     can't be used too: they are in neither {@code given} nor {@code unknown}.
      * @param problems What is wrong, errors and warnings.
      */
     public record Values(
             @NonNull Schema schema,
             @NonNull Map<String, Object> given,
             @NonNull Map<String, Object> unknown,
+            @NonNull Map<String, Object> raw,
             @NonNull List<Problem> problems) {
         /** Copy the maps so they can't change. */
         public Values {
             given = Collections.unmodifiableMap(new LinkedHashMap<>(given));
             unknown = Collections.unmodifiableMap(new LinkedHashMap<>(unknown));
+            raw = Collections.unmodifiableMap(new LinkedHashMap<>(raw));
             problems = List.copyOf(problems);
+        }
+
+        /**
+         * What to read again to check edits of these values as the file would be once they are
+         * written: a field left as read keeps its value as read, so a value that can't be used is
+         * still found; an edited one has its edit; unknown keys, and known ones whose value
+         * couldn't be read and wasn't edited, stay as the file has them.
+         *
+         * @param current The values as edited, by field name; a field read and missing here has
+         *     been set back to its default.
+         * @return Keys and values to hand to {@link Schema#read(Map)}, in the file's order, new
+         *     fields last.
+         */
+        public Map<String, Object> edited(@NonNull Map<String, Object> current) {
+            final Map<String, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> entry : raw.entrySet()) {
+                final String key = entry.getKey();
+                if (!current.containsKey(key)) {
+                    if (!given.containsKey(key)) {
+                        out.put(key, entry.getValue());
+                    }
+                } else if (given.containsKey(key)
+                        && Objects.equals(current.get(key), given.get(key))) {
+                    out.put(key, entry.getValue());
+                } else {
+                    out.put(key, current.get(key));
+                }
+            }
+            for (Map.Entry<String, Object> entry : current.entrySet()) {
+                out.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+            return out;
         }
 
         /**
@@ -169,7 +205,7 @@ public record Schema(@NonNull String name, @NonNull List<Field> fields) {
         final Map<String, Object> unknown = new LinkedHashMap<>();
         final List<Problem> problems = new ArrayList<>();
         final Map<String, Object> given = readObject(this, raw, "", problems, unknown, null);
-        return new Values(this, given, unknown, problems);
+        return new Values(this, given, unknown, raw, problems);
     }
 
     /**

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Reading values through a schema, and writing only what differs. */
 class SchemaTest {
@@ -51,6 +52,37 @@ class SchemaTest {
         assertTrue(
                 values.errors().stream().anyMatch(e -> e.message().contains("0 to 15")),
                 values.errors().toString());
+    }
+
+    @Test
+    void editedValuesReadAgainFindWhatTheFileStillHas() {
+        final Map<String, Object> raw = new LinkedHashMap<>();
+        raw.put("collision", "sideways");
+        raw.put("light", 20);
+        raw.put("tags", List.of("solid"));
+        raw.put("colour", "red");
+        final Schema.Values loaded = BLOCK.read(raw);
+        assertEquals(3, loaded.problems().size(), loaded.problems().toString());
+        assertEquals(Set.of("tags"), loaded.given().keySet(), "Bad values are dropped");
+        assertEquals(raw, loaded.raw(), "but kept as read");
+
+        assertEquals(
+                loaded.problems(),
+                BLOCK.read(loaded.edited(loaded.given())).problems(),
+                "Not edited, the same problems");
+
+        final Map<String, Object> fixed = new LinkedHashMap<>(loaded.given());
+        fixed.put("collision", "none");
+        fixed.remove("tags");
+        fixed.put("item", false);
+        final Map<String, Object> edited = loaded.edited(fixed);
+        assertEquals(
+                List.of("collision", "light", "colour", "item"),
+                List.copyOf(edited.keySet()),
+                "Edits in place, bad values and unknown keys kept, the field set back gone");
+        final Schema.Values again = BLOCK.read(edited);
+        assertEquals(2, again.problems().size(), again.problems().toString());
+        assertTrue(again.errors().getFirst().message().contains("0 to 15"), again.toString());
     }
 
     /** Two node types, as a registry would give them. */
