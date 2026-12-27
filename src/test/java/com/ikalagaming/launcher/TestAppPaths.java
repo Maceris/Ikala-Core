@@ -10,7 +10,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -84,7 +87,15 @@ class TestAppPaths {
 
     @Test
     void testFolderOptionNeedsValue() {
-        assertNull(Bootstrap.applyFolderOptions(new String[] {"--home"}));
+        final PrintStream console = System.out;
+        final var printed = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(printed, true, StandardCharsets.UTF_8));
+        try {
+            assertNull(Bootstrap.applyFolderOptions(new String[] {"--home"}));
+        } finally {
+            System.setOut(console);
+        }
+        assertTrue(printed.toString(StandardCharsets.UTF_8).contains("--home"));
     }
 
     @Test
