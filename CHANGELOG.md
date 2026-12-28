@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `SafeFiles`, for writing a file whole or not at all and for setting damaged files aside
 - Plugins with no `main-class`, which only bring the files in their folder
 - `LongIntMap`, a map from long keys to int values without boxing, moved here from Ikala-Graphics, with `remove`
 - Install, Home, cache and instance folders (`AppPaths`), with `--home`, `--cache` and `--instance` options and an
