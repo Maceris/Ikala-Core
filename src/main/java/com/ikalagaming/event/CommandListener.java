@@ -1,25 +1,24 @@
 package com.ikalagaming.event;
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-
 /** A listener that handles commands. */
-@AllArgsConstructor
-class CommandListener {
-    /**
-     * The class that contains event handlers.
-     *
-     * @param listener The listener to be notified of events.
-     * @return The listener to be called.
-     */
-    @Getter private final Listener listener;
-
+class CommandListener extends Registration {
     /**
      * The callback to execute for this listener.
      *
      * @param executor The executor for events.
      */
     private final EventExecutor executor;
+
+    /**
+     * Register a command handler.
+     *
+     * @param listener The listener to be notified of commands.
+     * @param executor The executor for commands.
+     */
+    CommandListener(Listener listener, EventExecutor executor) {
+        super(listener);
+        this.executor = executor;
+    }
 
     /**
      * Calls the command handler.
@@ -31,6 +30,6 @@ class CommandListener {
         if (command.isCanceled()) {
             return;
         }
-        executor.execute(listener, command);
+        executor.execute(getListener(), command);
     }
 }

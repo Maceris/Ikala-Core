@@ -4,6 +4,9 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Holds the queue of events and commands, and dispatches them in the order they were fired.
@@ -37,6 +40,15 @@ class EventDispatcher extends Thread {
     /** Whether to keep dispatching. */
     private volatile boolean running;
 
+    /** Guards {@link #handling}. */
+    private final ReentrantLock handlingLock = new ReentrantLock();
+
+    /** Signaled when a handler finishes. */
+    private final Condition handled = handlingLock.newCondition();
+
+    /** The listener whose handler is running, or null between handlers. */
+    private Listener handling;
+
     /**
      * Creates the thread. Once started, it dispatches events as they are fired.
      *
@@ -63,11 +75,7 @@ class EventDispatcher extends Thread {
             listeners = handlers.getRegisteredListeners();
             for (EventListener registration : listeners) {
                 if (registration.getOrder().getIndex() < Order.MONITOR.getIndex()) {
-                    try {
-                        registration.callEvent(command);
-                    } catch (EventException e) {
-                        log.error(EVENT_EXCEPTION, e);
-                    }
+                    callListener(registration, command);
                 }
             }
         }
@@ -76,11 +84,13 @@ class EventDispatcher extends Thread {
         CommandListener commandHandler = manager.getCommandHandler(command);
         if (commandHandler == null) {
             log.warn("No command handler registered for {}", command.getClass());
-        } else {
+        } else if (beginHandling(commandHandler)) {
             try {
                 commandHandler.callHandler(command);
             } catch (EventException e) {
                 log.error("Exception while dispatching command", e);
+            } finally {
+                endHandling();
             }
         }
 
@@ -88,11 +98,7 @@ class EventDispatcher extends Thread {
         if (hasEventHandlers) {
             for (EventListener registration : listeners) {
                 if (registration.getOrder().getIndex() == Order.MONITOR.getIndex()) {
-                    try {
-                        registration.callEvent(command);
-                    } catch (EventException e) {
-                        log.error(EVENT_EXCEPTION, e);
-                    }
+                    callListener(registration, command);
                 }
             }
         }
@@ -110,11 +116,87 @@ class EventDispatcher extends Thread {
         }
         EventListener[] listeners = handlers.getRegisteredListeners();
         for (EventListener registration : listeners) {
-            try {
-                registration.callEvent(event);
-            } catch (EventException e) {
-                log.error("There was a problem dispatching events", e);
+            callListener(registration, event);
+        }
+    }
+
+    /**
+     * Call a listener's handler, unless the listener was unregistered since the event was taken.
+     *
+     * @param registration The listener.
+     * @param event The event or command.
+     */
+    private void callListener(EventListener registration, Event event) {
+        if (!beginHandling(registration)) {
+            return;
+        }
+        try {
+            registration.callEvent(event);
+        } catch (EventException e) {
+            log.error(EVENT_EXCEPTION, e);
+        } finally {
+            endHandling();
+        }
+    }
+
+    /**
+     * Note that a listener's handler is about to run, so that unregistering it waits.
+     *
+     * @param registration The listener.
+     * @return False if it was unregistered, so its handler must not run.
+     */
+    private boolean beginHandling(Registration registration) {
+        handlingLock.lock();
+        try {
+            if (registration.isRemoved()) {
+                return false;
             }
+            handling = registration.getListener();
+            return true;
+        } finally {
+            handlingLock.unlock();
+        }
+    }
+
+    /** Note that the handler finished. */
+    private void endHandling() {
+        handlingLock.lock();
+        try {
+            handling = null;
+            handled.signalAll();
+        } finally {
+            handlingLock.unlock();
+        }
+    }
+
+    /**
+     * Wait for a listener's handler to finish, if one is running. A handler can't wait for itself,
+     * so on the dispatching thread this returns at once. Mark the listener as removed first, or
+     * another of its handlers can start.
+     *
+     * @param listener The listener.
+     * @param timeoutMs The most to wait, in milliseconds.
+     * @return False if a handler may still be running.
+     */
+    boolean awaitHandler(Listener listener, long timeoutMs) {
+        if (Thread.currentThread() == this) {
+            return true;
+        }
+        long left = TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        handlingLock.lock();
+        try {
+            while (listener.equals(handling)) {
+                if (left <= 0) {
+                    return false;
+                }
+                left = handled.awaitNanos(left);
+            }
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            handlingLock.unlock();
         }
     }
 

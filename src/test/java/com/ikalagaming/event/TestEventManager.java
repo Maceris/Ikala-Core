@@ -6,7 +6,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Tests for the {@link EventManager} class.
@@ -96,5 +101,132 @@ public class TestEventManager {
 
         Assertions.assertFalse(listener.isEventReceived());
         EventAssert.stopListeningForEverything();
+    }
+
+    /** A listener whose handler runs until it is let go. */
+    public static class SlowListener implements Listener {
+        /** Reached when the handler starts. */
+        private final CountDownLatch started = new CountDownLatch(1);
+
+        /** Lets the handler finish. */
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        /** Whether the handler finished. */
+        private volatile boolean finished;
+
+        /**
+         * Handle the event, slowly.
+         *
+         * @param event The event.
+         * @throws InterruptedException If interrupted.
+         */
+        @EventHandler
+        public void onEvent(TestEvent event) throws InterruptedException {
+            started.countDown();
+            release.await();
+            finished = true;
+        }
+    }
+
+    /** A listener called after the slow one, which counts its events. */
+    public static class LateListener implements Listener {
+        /** How many events it got. */
+        private final AtomicInteger calls = new AtomicInteger();
+
+        /**
+         * Count the event.
+         *
+         * @param event The event.
+         */
+        @EventHandler(order = Order.LATE)
+        public void onEvent(TestEvent event) {
+            calls.incrementAndGet();
+        }
+    }
+
+    /**
+     * Unregistering a listener waits for its running handler, so a plugin's classes aren't closed
+     * under it, and an event on its way no longer reaches a listener unregistered since.
+     *
+     * @throws InterruptedException If interrupted.
+     */
+    @Test
+    void testUnregisteringWhileHandling() throws InterruptedException {
+        final EventManager manager = new EventManager();
+        final SlowListener slow = new SlowListener();
+        final LateListener late = new LateListener();
+        try {
+            manager.registerEventListeners(slow);
+            manager.registerEventListeners(late);
+            manager.fireEvent(new TestEvent());
+            Assertions.assertTrue(slow.started.await(5, TimeUnit.SECONDS));
+
+            manager.unregisterEventListeners(late);
+            final CompletableFuture<Boolean> unregistered =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                manager.unregisterEventListeners(slow);
+                                return slow.finished;
+                            });
+            Assertions.assertThrows(
+                    TimeoutException.class, () -> unregistered.get(100, TimeUnit.MILLISECONDS));
+            slow.release.countDown();
+            Assertions.assertTrue(unregistered.get(5, TimeUnit.SECONDS));
+        } catch (ExecutionException | TimeoutException e) {
+            Assertions.fail(e);
+        } finally {
+            // However it went, or shutting down waits for the handler
+            slow.release.countDown();
+            manager.shutdown();
+        }
+        Assertions.assertEquals(0, late.calls.get());
+    }
+
+    /** A listener that unregisters itself. */
+    public static class LeavingListener implements Listener {
+        /** The manager to leave. */
+        private final EventManager manager;
+
+        /** How long leaving took, in milliseconds. */
+        private final CompletableFuture<Long> took = new CompletableFuture<>();
+
+        /**
+         * Make a listener.
+         *
+         * @param manager The manager to leave.
+         */
+        LeavingListener(EventManager manager) {
+            this.manager = manager;
+        }
+
+        /**
+         * Unregister while handling.
+         *
+         * @param event The event.
+         */
+        @EventHandler
+        public void onEvent(TestEvent event) {
+            final long start = System.nanoTime();
+            manager.unregisterEventListeners(this);
+            took.complete(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+        }
+    }
+
+    /**
+     * A handler that unregisters its own listener doesn't wait for itself.
+     *
+     * @throws Exception If it never finishes.
+     */
+    @Test
+    void testUnregisteringFromItsOwnHandler() throws Exception {
+        final EventManager manager = new EventManager();
+        try {
+            final LeavingListener listener = new LeavingListener(manager);
+            manager.registerEventListeners(listener);
+            manager.fireEvent(new TestEvent());
+            Assertions.assertTrue(listener.took.get(5, TimeUnit.SECONDS) < 500);
+        } finally {
+            manager.shutdown();
+        }
     }
 }

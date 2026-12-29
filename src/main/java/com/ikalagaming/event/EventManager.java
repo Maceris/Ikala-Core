@@ -15,6 +15,9 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 public class EventManager {
 
+    /** How long unregistering a listener waits for its running handler, in milliseconds. */
+    private static final long HANDLER_WAIT_MS = 1000;
+
     private static EventManager instance;
 
     /** Whether the static instance is being destroyed, so it isn't destroyed twice. */
@@ -375,7 +378,11 @@ public class EventManager {
     }
 
     /**
-     * Unregisters event listeners in the supplied listener.
+     * Unregisters event listeners in the supplied listener. If one of its handlers is running, this
+     * waits for it, so what the handler uses can be released afterward. The wait gives up after
+     * {@value #HANDLER_WAIT_MS} ms, since the handler may itself be waiting on this thread.
+     * Handlers unregistering a listener don't wait. An event already being dispatched skips the
+     * listener.
      *
      * @param listener The listener to unregister
      */
@@ -392,9 +399,22 @@ public class EventManager {
         try {
             this.commandListeners
                     .entrySet()
-                    .removeIf(entry -> entry.getValue().getListener().equals(listener));
+                    .removeIf(
+                            entry -> {
+                                if (!entry.getValue().getListener().equals(listener)) {
+                                    return false;
+                                }
+                                entry.getValue().remove();
+                                return true;
+                            });
         } finally {
             commandLock.unlock();
+        }
+        // Outside the locks, which the handler may need to finish
+        if (!dispatcher.awaitHandler(listener, HANDLER_WAIT_MS)) {
+            log.warn(
+                    "A handler of {} was still running after it was unregistered",
+                    listener.getClass().getName());
         }
     }
 }

@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plugins/` and `libs/` are found next to the jar rather than in the working directory
 - Updated resource loader to use SLF4j string formatting
 - Changed plugin commands to use lists instead of arrays
+- Unregistering a listener waits for its running handler, up to a second, and an event being dispatched skips
+  listeners unregistered since
 
 ### Removed
 - AVLTreeMap class

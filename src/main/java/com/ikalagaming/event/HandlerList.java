@@ -95,6 +95,7 @@ class HandlerList {
     public void unregister(@NonNull EventListener listener) {
         if (this.handlerSlots.get(listener.getOrder()).remove(listener)) {
             this.bakedList = null;
+            listener.remove();
         }
     }
 
@@ -108,7 +109,16 @@ class HandlerList {
         // go through each priority
         this.handlerSlots
                 .values()
-                .forEach(list -> list.removeIf(li -> li.getListener().equals(listener)));
+                .forEach(
+                        list ->
+                                list.removeIf(
+                                        registration -> {
+                                            if (!registration.getListener().equals(listener)) {
+                                                return false;
+                                            }
+                                            registration.remove();
+                                            return true;
+                                        }));
 
         this.bakedList = null;
     }
@@ -116,7 +126,13 @@ class HandlerList {
     /** Unregisters all handlers. */
     @Synchronized
     public void unregisterAll() {
-        this.handlerSlots.values().forEach(ArrayDeque::clear);
+        this.handlerSlots
+                .values()
+                .forEach(
+                        list -> {
+                            list.forEach(Registration::remove);
+                            list.clear();
+                        });
         this.bakedList = null;
     }
 }
