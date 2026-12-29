@@ -10,12 +10,15 @@ import com.ikalagaming.scripting.interpreter.ScriptRuntime;
 import lombok.NonNull;
 import org.antlr.v4.runtime.BufferedTokenStream;
 import org.antlr.v4.runtime.CharStreams;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.provider.Arguments;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -43,6 +46,12 @@ final class ScriptTestHelper {
 
     /** The maximum number of instructions to execute, so broken loops don't hang the build. */
     static final int MAX_INSTRUCTIONS = 100_000;
+
+    /** How long to wait for the script runner to do something. */
+    static final Duration TIMEOUT = Duration.ofSeconds(5);
+
+    /** How long to watch for something that should not happen. */
+    private static final Duration QUIET_PERIOD = Duration.ofMillis(300);
 
     /**
      * Check that a program compiles, runs cleanly, and prints exactly the expected lines.
@@ -116,14 +125,63 @@ final class ScriptTestHelper {
         Assertions.assertTrue(maybeRuntime.isPresent(), () -> "Program should compile: " + program);
         ScriptRuntime runtime = maybeRuntime.get();
 
-        int instructions = 0;
-        while (!runtime.hasTerminated() && instructions < ScriptTestHelper.MAX_INSTRUCTIONS) {
-            runtime.step();
-            ++instructions;
-        }
+        ScriptTestHelper.stepUntil(runtime, () -> false);
         Assertions.assertTrue(
                 runtime.hasTerminated(), () -> "Program should terminate: " + program);
         return runtime;
+    }
+
+    /**
+     * Step a script until it terminates or something else is so, but not forever. It is up to the
+     * caller to check which it was.
+     *
+     * @param runtime The script.
+     * @param isDone Whether to stop before the script has terminated.
+     */
+    static void stepUntil(@NonNull ScriptRuntime runtime, @NonNull BooleanSupplier isDone) {
+        for (int i = 0;
+                i < ScriptTestHelper.MAX_INSTRUCTIONS
+                        && !runtime.hasTerminated()
+                        && !isDone.getAsBoolean();
+                ++i) {
+            runtime.step();
+        }
+    }
+
+    /**
+     * Step a script until it terminates, and fail if it doesn't.
+     *
+     * @param runtime The script.
+     */
+    static void runToEnd(@NonNull ScriptRuntime runtime) {
+        ScriptTestHelper.stepUntil(runtime, () -> false);
+        Assertions.assertTrue(runtime.hasTerminated(), "The script should terminate");
+    }
+
+    /**
+     * Wait until scripts on the script runner have printed exactly the expected lines.
+     *
+     * @param expected The lines, in order.
+     */
+    static void awaitOutput(String... expected) {
+        Awaitility.await()
+                .atMost(ScriptTestHelper.TIMEOUT)
+                .untilAsserted(
+                        () ->
+                                Assertions.assertEquals(
+                                        List.of(expected), List.copyOf(DebugMethods.getOutput())));
+    }
+
+    /**
+     * Check that what scripts on the script runner have printed stays the same for a while.
+     *
+     * @param expected The lines, in order.
+     */
+    static void assertOutputStays(String... expected) {
+        Awaitility.await()
+                .during(ScriptTestHelper.QUIET_PERIOD)
+                .atMost(ScriptTestHelper.QUIET_PERIOD.multipliedBy(4))
+                .until(() -> List.of(expected).equals(List.copyOf(DebugMethods.getOutput())));
     }
 
     /**

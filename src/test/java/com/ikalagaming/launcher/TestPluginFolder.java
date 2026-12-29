@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.launcher.PluginFolder.ResourceType;
+import com.ikalagaming.plugins.PluginFolders;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -24,19 +25,7 @@ class TestPluginFolder {
 
     @AfterEach
     void afterTest() {
-        PluginFolder.deleteFolder(PLUGIN);
-        PluginFolder.forgetLastVersionUsed(PLUGIN);
-        // Don't leave behind an empty plugin folder that the tests created
-        Path pluginsFolder =
-                PluginFolder.getResource(PLUGIN, ResourceType.CONFIG, "")
-                        .toPath()
-                        .getParent()
-                        .getParent();
-        try {
-            Files.deleteIfExists(pluginsFolder);
-        } catch (IOException ignored) {
-            // Not empty, so it was there before the tests
-        }
+        PluginFolders.delete(PLUGIN);
     }
 
     /**

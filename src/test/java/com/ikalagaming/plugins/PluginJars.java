@@ -1,7 +1,7 @@
 package com.ikalagaming.plugins;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -38,7 +38,7 @@ public final class PluginJars {
     public static Map<String, byte[]> compile(Path workFolder, Map<String, String> sources)
             throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        assumeTrue(compiler != null, "Compiling test plugins requires a JDK");
+        assertNotNull(compiler, "Compiling test plugins requires a JDK");
 
         Path sourceFolder = Files.createTempDirectory(workFolder, "src");
         Path outputFolder = Files.createTempDirectory(workFolder, "out");

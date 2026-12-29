@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -29,8 +30,9 @@ public class TestEventManager {
     /** Tear down after the tests, destroying the event manager. */
     @AfterAll
     public static void afterClass() {
-        EventManager.destroyInstance();
+        // First, since it makes a new instance if there is none
         EventAssert.stopListeningForEverything();
+        EventManager.destroyInstance();
     }
 
     /** Set up before the tests, creating the event manager. */
@@ -62,9 +64,22 @@ public class TestEventManager {
 
         Awaitility.await()
                 .atMost(1000, TimeUnit.MILLISECONDS)
-                .until(() -> EventAssert.wasFired(EventOrderListener.SimpleEvent.class));
+                .until(
+                        () ->
+                                EventAssert.wasFired(EventOrderListener.SimpleEvent.class)
+                                        && listener.getCalled().contains(Order.MONITOR));
         EventAssert.stopListeningForEverything();
-        Assertions.assertTrue(listener.isEverythingCalled());
+        Assertions.assertEquals(
+                List.of(
+                        Order.EARLIEST,
+                        Order.EARLY,
+                        // The handler that says so, and the one that names no order
+                        Order.DEFAULT,
+                        Order.DEFAULT,
+                        Order.LATE,
+                        Order.LATEST,
+                        Order.MONITOR),
+                listener.getCalled());
     }
 
     /**
@@ -187,8 +202,8 @@ public class TestEventManager {
         /** The manager to leave. */
         private final EventManager manager;
 
-        /** How long leaving took, in milliseconds. */
-        private final CompletableFuture<Long> took = new CompletableFuture<>();
+        /** Whether it could leave without waiting, once it has left. */
+        private final CompletableFuture<Boolean> left = new CompletableFuture<>();
 
         /**
          * Make a listener.
@@ -206,9 +221,9 @@ public class TestEventManager {
          */
         @EventHandler
         public void onEvent(TestEvent event) {
-            final long start = System.nanoTime();
             manager.unregisterEventListeners(this);
-            took.complete(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+            // With no time to wait, this is false if the thread would have waited for itself
+            left.complete(((EventDispatcher) Thread.currentThread()).awaitHandler(this, 0));
         }
     }
 
@@ -224,7 +239,7 @@ public class TestEventManager {
             final LeavingListener listener = new LeavingListener(manager);
             manager.registerEventListeners(listener);
             manager.fireEvent(new TestEvent());
-            Assertions.assertTrue(listener.took.get(5, TimeUnit.SECONDS) < 500);
+            Assertions.assertTrue(listener.left.get(30, TimeUnit.SECONDS));
         } finally {
             manager.shutdown();
         }

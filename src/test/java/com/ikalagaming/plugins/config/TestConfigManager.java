@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.event.EventManager;
 import com.ikalagaming.launcher.PluginFolder;
 import com.ikalagaming.launcher.PluginFolder.ResourceType;
+import com.ikalagaming.plugins.PluginFolders;
 import com.ikalagaming.plugins.PluginJars;
 import com.ikalagaming.plugins.PluginManager;
 import com.ikalagaming.plugins.RecordingPlugin;
@@ -53,20 +54,9 @@ class TestConfigManager {
 
     @AfterEach
     void afterTest() throws IOException {
-        PluginFolder.deleteFolder(PLUGIN);
         deleteUserConfigs();
         PluginManager.destroyInstance();
-        // Don't leave behind an empty plugin folder that the tests created
-        Path pluginsFolder =
-                PluginFolder.getResource(PLUGIN, ResourceType.CONFIG, "")
-                        .toPath()
-                        .getParent()
-                        .getParent();
-        try {
-            Files.deleteIfExists(pluginsFolder);
-        } catch (IOException ignored) {
-            // Not empty, so it was there before the tests
-        }
+        PluginFolders.delete(PLUGIN);
     }
 
     @BeforeEach

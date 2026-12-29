@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -85,13 +86,16 @@ class PluginThreadsTest {
                         "stubborn",
                         () -> {
                             while (release.getCount() > 0) {
-                                // Ignores interrupts, like a native call or a busy loop
-                                Thread.onSpinWait();
+                                try {
+                                    release.await();
+                                } catch (InterruptedException e) {
+                                    // Goes on regardless, like a native call or a busy loop
+                                }
                             }
                         });
         stubborn.start();
         try {
-            assertEquals(1, PluginThreads.stopAll(OWNER));
+            assertEquals(1, PluginThreads.stopAll(OWNER, Duration.ofMillis(50)));
         } finally {
             release.countDown();
             stubborn.join(5000);

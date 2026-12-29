@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
@@ -23,9 +22,6 @@ import java.util.OptionalInt;
  * @author Ches Burks
  */
 class TestBreakpoints {
-
-    /** How long to wait for the runner to do something. */
-    private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
     /** Shut down the runner thread. */
     @AfterAll
@@ -50,18 +46,6 @@ class TestBreakpoints {
                 IkalaScriptCompiler.compile(CharStreams.fromString(program));
         Assertions.assertTrue(result.succeeded(), result.errors().toString());
         return result.runtime().get();
-    }
-
-    /**
-     * Run a script until it terminates, with a limit so a broken test can't hang.
-     *
-     * @param runtime The script.
-     */
-    private static void runToEnd(ScriptRuntime runtime) {
-        for (int i = 0; i < 10_000 && !runtime.hasTerminated(); ++i) {
-            runtime.step();
-        }
-        Assertions.assertTrue(runtime.hasTerminated());
     }
 
     /** Instructions remember which line of source they came from. */
@@ -115,15 +99,13 @@ class TestBreakpoints {
         runtime.setBreakpointHandler((script, index) -> hits.add(index));
 
         // Run until the breakpoint
-        while (hits.isEmpty() && !runtime.hasTerminated()) {
-            runtime.step();
-        }
+        ScriptTestHelper.stepUntil(runtime, () -> !hits.isEmpty());
         Assertions.assertEquals(List.of(lineTwo), hits);
         Assertions.assertEquals(lineTwo, runtime.getProgramCounter());
         Assertions.assertEquals(List.of("one"), DebugMethods.getOutput());
 
         // Continuing runs the original instruction, without hitting the breakpoint again
-        runToEnd(runtime);
+        ScriptTestHelper.runToEnd(runtime);
         Assertions.assertEquals(List.of(lineTwo), hits);
         Assertions.assertEquals(List.of("one", "two"), DebugMethods.getOutput());
         Assertions.assertFalse(runtime.isFatalError());
@@ -150,7 +132,7 @@ class TestBreakpoints {
                     }
                 });
 
-        runToEnd(runtime);
+        ScriptTestHelper.runToEnd(runtime);
         Assertions.assertEquals(2, hits.size());
         Assertions.assertEquals(List.of("0", "1", "2"), DebugMethods.getOutput());
         Assertions.assertTrue(runtime.getBreakpoints().isEmpty());
@@ -186,7 +168,7 @@ class TestBreakpoints {
         List<Integer> hits = new ArrayList<>();
         runtime.setBreakpointHandler((script, index) -> hits.add(index));
 
-        runToEnd(runtime);
+        ScriptTestHelper.runToEnd(runtime);
         Assertions.assertEquals(1, hits.size());
         Assertions.assertEquals(List.of("one", "two"), DebugMethods.getOutput());
     }
@@ -198,38 +180,38 @@ class TestBreakpoints {
         List<String> tags = new ArrayList<>();
         runtime.setYieldHandler((script, tag) -> tags.add(tag));
 
-        runToEnd(runtime);
+        ScriptTestHelper.runToEnd(runtime);
         Assertions.assertEquals(List.of(ScriptRuntime.BREAKPOINT_TAG), tags);
     }
 
     /** Scripts in the script manager can be terminated, whether running or yielded. */
     @Test
     void terminate() {
-        Assertions.assertTrue(ScriptManager.runScript("while (true) {}", "Forever"));
-        Assertions.assertTrue(ScriptManager.runScript("yield(\"never\");", "Waiting"));
+        final ScriptRuntime forever =
+                ScriptManager.start(ScriptLaunch.source("while (true) {}")).orElseThrow();
+        final ScriptRuntime waiting =
+                ScriptManager.start(ScriptLaunch.source("yield(\"never\");")).orElseThrow();
+        try {
+            Awaitility.await()
+                    .atMost(ScriptTestHelper.TIMEOUT)
+                    .until(
+                            () ->
+                                    ScriptManager.getRunningScripts().contains(forever)
+                                            && "never"
+                                                    .equals(
+                                                            ScriptManager.getYieldedScripts()
+                                                                    .get(waiting)));
 
-        Awaitility.await()
-                .atMost(TIMEOUT)
-                .until(
-                        () ->
-                                ScriptManager.getRunningScripts().stream()
-                                                .anyMatch(s -> "Forever".equals(s.getName()))
-                                        && ScriptManager.getYieldedScripts()
-                                                .containsValue("never"));
-
-        ScriptRuntime forever =
-                ScriptManager.getRunningScripts().stream()
-                        .filter(s -> "Forever".equals(s.getName()))
-                        .findFirst()
-                        .orElseThrow();
-        ScriptRuntime waiting = ScriptManager.getYieldedScripts().keySet().iterator().next();
-
-        Assertions.assertTrue(ScriptManager.terminate(forever));
-        Assertions.assertTrue(ScriptManager.terminate(waiting));
-        Assertions.assertTrue(forever.hasTerminated());
-        Assertions.assertFalse(ScriptManager.getRunningScripts().contains(forever));
-        Assertions.assertTrue(ScriptManager.getYieldedScripts().isEmpty());
-        Assertions.assertFalse(ScriptManager.terminate(forever));
+            Assertions.assertTrue(ScriptManager.terminate(forever));
+            Assertions.assertTrue(ScriptManager.terminate(waiting));
+            Assertions.assertTrue(forever.hasTerminated());
+            Assertions.assertFalse(ScriptManager.getRunningScripts().contains(forever));
+            Assertions.assertFalse(ScriptManager.getYieldedScripts().containsKey(waiting));
+            Assertions.assertFalse(ScriptManager.terminate(forever));
+        } finally {
+            ScriptManager.terminate(forever);
+            ScriptManager.terminate(waiting);
+        }
     }
 
     /**

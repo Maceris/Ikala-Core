@@ -147,6 +147,17 @@ public final class PluginThreads {
      * @return How many threads or executors were still running when the wait ran out.
      */
     static int stopAll(@NonNull String owner) {
+        return stopAll(owner, STOP_WAIT);
+    }
+
+    /**
+     * Stop everything a plugin owns, like {@link #stopAll(String)}.
+     *
+     * @param owner The plugin.
+     * @param wait How long to wait for them to finish.
+     * @return How many threads or executors were still running when the wait ran out.
+     */
+    static int stopAll(@NonNull String owner, @NonNull Duration wait) {
         List<ExecutorService> executors;
         List<Thread> threads;
         LOCK.lock();
@@ -178,7 +189,7 @@ public final class PluginThreads {
         if (stopped > 0) {
             log.info("Stopping {} threads or executors left running by {}", stopped, owner);
         }
-        final long deadline = System.nanoTime() + STOP_WAIT.toNanos();
+        final long deadline = System.nanoTime() + wait.toNanos();
         int stuck = 0;
         try {
             for (ExecutorService executor : executors) {

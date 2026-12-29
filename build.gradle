@@ -89,6 +89,11 @@ tasks.named('test') {
 	// Tests write settings and state, so they get a Home and cache of their own
 	systemProperty 'ikala.home', layout.buildDirectory.dir('test-home').get().asFile.absolutePath
 	systemProperty 'ikala.cache', layout.buildDirectory.dir('test-cache').get().asFile.absolutePath
+	// A test that waits forever fails and says which it was, except under a debugger. One that is
+	// busy forever can't be interrupted, so the whole task has a limit too
+	systemProperty 'junit.jupiter.execution.timeout.default', '1 m'
+	systemProperty 'junit.jupiter.execution.timeout.mode', 'disabled_on_debug'
+	timeout = java.time.Duration.ofHours(1)
 	jvmArgs += "-javaagent:${configurations.mockitoAgent.asPath}"
 	testLogging {
 		exceptionFormat = 'full'

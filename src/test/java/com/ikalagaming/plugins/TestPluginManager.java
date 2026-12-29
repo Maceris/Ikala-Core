@@ -204,62 +204,57 @@ class TestPluginManager {
     }
 
     /**
+     * Send a command, and wait until every listener has handled it.
+     *
+     * @param command The key of the command's name in the resource bundle.
+     * @param args The arguments.
+     */
+    private void sendCommand(String command, List<String> args) {
+        EventAssert.resetFireCount(PluginCommandSent.class);
+        new PluginCommandSent(
+                        SafeResourceLoader.getString(command, pluginManager.getResourceBundle()),
+                        args)
+                .fire();
+        Awaitility.await()
+                .atMost(5, TimeUnit.SECONDS)
+                .until(() -> EventAssert.wasFired(PluginCommandSent.class));
+    }
+
+    /**
      * Tests the lifecycle of enabling, disabling, and unloading a plugin using the plugin commands.
      * Load and reload are skipped as it expects a standard location that unit tests don't support.
      */
     @Test
     void testLifecycleCommands() {
         final String pluginName = "TestStandalone";
-
-        var realManager = new PluginManager(EventManager.getInstance());
-
-        realManager.setEnableOnLoad(false);
-
-        String enable =
-                SafeResourceLoader.getString("COMMAND_ENABLE", realManager.getResourceBundle());
-        String disable =
-                SafeResourceLoader.getString("COMMAND_DISABLE", realManager.getResourceBundle());
-        String unload =
-                SafeResourceLoader.getString("COMMAND_UNLOAD", realManager.getResourceBundle());
-
         final List<String> args = List.of(pluginName);
-        assertTrue(realManager.loadPlugin(this.TEST_JAR_FOLDER, pluginName));
 
-        EventAssert.listenFor(PluginCommandSent.class);
+        // One that gets real events
+        PluginManager.destroyInstance();
+        pluginManager = PluginManager.getInstance(EventManager.getInstance());
+        try {
+            pluginManager.setEnableOnLoad(false);
+            assertTrue(pluginManager.loadPlugin(this.TEST_JAR_FOLDER, pluginName));
+            EventAssert.listenFor(PluginCommandSent.class);
+            assertTrue(pluginManager.isLoaded(pluginName));
+            assertFalse(pluginManager.isEnabled(pluginName));
 
-        String loadedMessage = String.format("Plugin '%s' should be loaded.", pluginName);
-        assertTrue(realManager.isLoaded(pluginName), loadedMessage);
+            sendCommand("COMMAND_ENABLE", args);
+            assertTrue(pluginManager.isLoaded(pluginName));
+            assertTrue(pluginManager.isEnabled(pluginName));
 
-        EventAssert.resetFireCount(PluginCommandSent.class);
-        new PluginCommandSent(enable, args).fire();
-        Awaitility.await()
-                .atMost(1000, TimeUnit.MILLISECONDS)
-                .until(() -> EventAssert.wasFired(PluginCommandSent.class));
+            sendCommand("COMMAND_DISABLE", args);
+            assertTrue(pluginManager.isLoaded(pluginName));
+            assertFalse(pluginManager.isEnabled(pluginName));
 
-        String enabledMessage = String.format("Plugin '%s' should be enabled", pluginName);
-        assertTrue(realManager.isLoaded(pluginName), loadedMessage);
-        assertTrue(realManager.isEnabled(pluginName), enabledMessage);
-
-        EventAssert.resetFireCount(PluginCommandSent.class);
-        new PluginCommandSent(disable, args).fire();
-        Awaitility.await()
-                .atMost(1000, TimeUnit.MILLISECONDS)
-                .until(() -> EventAssert.wasFired(PluginCommandSent.class));
-
-        String disabledMessage = String.format("Plugin '%s' should not be enabled", pluginName);
-        assertTrue(realManager.isLoaded(pluginName), loadedMessage);
-        assertFalse(realManager.isEnabled(pluginName), disabledMessage);
-
-        EventAssert.resetFireCount(PluginCommandSent.class);
-        new PluginCommandSent(unload, args).fire();
-        Awaitility.await()
-                .atMost(1000, TimeUnit.MILLISECONDS)
-                .until(() -> EventAssert.wasFired(PluginCommandSent.class));
-
-        String unloadedMessage = String.format("Plugin '%s' should not be loaded.", pluginName);
-        assertFalse(realManager.isLoaded(pluginName), unloadedMessage);
-        assertFalse(realManager.isEnabled(pluginName), disabledMessage);
-        EventManager.destroyInstance();
+            sendCommand("COMMAND_UNLOAD", args);
+            assertFalse(pluginManager.isLoaded(pluginName));
+            assertFalse(pluginManager.isEnabled(pluginName));
+        } finally {
+            EventAssert.stopListeningForEverything();
+            PluginManager.destroyInstance();
+            EventManager.destroyInstance();
+        }
     }
 
     /**

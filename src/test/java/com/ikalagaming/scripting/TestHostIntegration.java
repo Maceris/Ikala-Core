@@ -90,13 +90,23 @@ class TestHostIntegration {
      */
     private void runUntilStopped(@NonNull ScriptRuntime runtime) {
         final int yieldsBefore = yields.size();
-        int instructions = 0;
-        while (!runtime.hasTerminated()
-                && yields.size() == yieldsBefore
-                && instructions < ScriptTestHelper.MAX_INSTRUCTIONS) {
-            runtime.step();
-            ++instructions;
-        }
+        ScriptTestHelper.stepUntil(runtime, () -> yields.size() != yieldsBefore);
+    }
+
+    /**
+     * Run a script, and check that it halts with an error, for one reason only.
+     *
+     * @param program The script.
+     * @param reason The message.
+     */
+    private void assertHalts(@NonNull String program, @NonNull String reason) {
+        final ScriptRuntime runtime = prepare(program);
+        final List<ScriptDiagnostics.Diagnostic> problems = new ArrayList<>();
+        ScriptDiagnostics.collect(problems, () -> runUntilStopped(runtime));
+        Assertions.assertTrue(runtime.isFatalError(), "It should halt the script");
+        Assertions.assertEquals(
+                List.of(reason),
+                problems.stream().map(ScriptDiagnostics.Diagnostic::message).toList());
     }
 
     /**
@@ -189,35 +199,34 @@ class TestHostIntegration {
     /**
      * Ways a script could reach reflection.
      *
-     * @return The programs.
+     * @return The programs, and the method that is refused.
      */
-    static Stream<String> reflectionPaths() {
+    static Stream<Arguments> reflectionPaths() {
         return Stream.of(
-                "Object c = \"text\".getClass();",
-                "Object c = List.of(1).getClass();",
+                Arguments.of("Object c = \"text\".getClass();", "getClass"),
+                Arguments.of("Object c = List.of(1).getClass();", "getClass"),
                 // A class reached some other way still can't be used
-                "Object c = TEST_getClassObject(); Object m = c.getName();");
+                Arguments.of(
+                        "Object c = TEST_getClassObject(); Object m = c.getName();", "getName"));
     }
 
     /**
      * Scripts can't reach reflection, so they can't get at classes the host didn't give them.
      *
      * @param program The script.
+     * @param refused The method that is refused.
      */
     @ParameterizedTest(name = ScriptTestHelper.NAME)
     @MethodSource("reflectionPaths")
-    void testReflectionIsBlocked(String program) {
-        final ScriptRuntime runtime = prepare(program);
-        runUntilStopped(runtime);
-        Assertions.assertTrue(runtime.isFatalError(), "The call should halt the script");
+    void testReflectionIsBlocked(String program, String refused) {
+        assertHalts(program, "Cannot call " + refused + ": scripts can't use reflection");
     }
 
     /** Static methods of the standard classes that read system properties are hidden. */
     @Test
     void testSystemPropertyReadersAreHidden() {
-        final ScriptRuntime runtime = prepare("Object x = Integer.getInteger(\"user.dir\");");
-        runUntilStopped(runtime);
-        Assertions.assertTrue(runtime.isFatalError());
+        assertHalts(
+                "Object x = Integer.getInteger(\"user.dir\");", "Cannot find method getInteger");
     }
 
     /**
@@ -370,9 +379,7 @@ class TestHostIntegration {
     /** Await needs a string tag. */
     @Test
     void testAwaitNeedsStringTag() {
-        final ScriptRuntime runtime = prepare("int x = await(5);");
-        runUntilStopped(runtime);
-        Assertions.assertTrue(runtime.isFatalError());
+        assertHalts("int x = await(5);", "await is a reserved method, that requires a String tag");
     }
 
     /** A script can start at a label, skipping what comes before it. */

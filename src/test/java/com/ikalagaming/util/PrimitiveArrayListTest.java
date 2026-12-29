@@ -1,8 +1,8 @@
 package com.ikalagaming.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -210,7 +210,7 @@ class PrimitiveArrayListTest {
         assertEquals(List.of(5, 6, 7), new ArrayList<>(list));
         assertThrows(IndexOutOfBoundsException.class, () -> list.addInt(4, 0));
         assertThrows(IndexOutOfBoundsException.class, () -> list.addInt(-1, 0));
-        assertTrue(new IntArrayList().listIterator(0) != null);
+        assertFalse(new IntArrayList().listIterator(0).hasNext());
     }
 
     @Test

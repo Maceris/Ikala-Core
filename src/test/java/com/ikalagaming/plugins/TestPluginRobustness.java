@@ -3,12 +3,12 @@ package com.ikalagaming.plugins;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.event.EventManager;
 import com.ikalagaming.launcher.PluginFolder;
-import com.ikalagaming.launcher.PluginFolder.ResourceType;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +21,6 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -57,26 +56,6 @@ class TestPluginRobustness {
         RecordingPlugin.CALLS.clear();
         pluginManager = PluginManager.getInstance(eventManager);
         pluginManager.setEnableOnLoad(false);
-    }
-
-    /**
-     * Delete the data folder for a plugin, and the main plugin folder if that leaves it empty.
-     *
-     * @param plugin The plugin whose folder we want to delete.
-     */
-    private void deletePluginFolder(String plugin) {
-        PluginFolder.deleteFolder(plugin);
-        PluginFolder.forgetLastVersionUsed(plugin);
-        Path pluginsFolder =
-                PluginFolder.getResource(plugin, ResourceType.CONFIG, "")
-                        .toPath()
-                        .getParent()
-                        .getParent();
-        try {
-            Files.deleteIfExists(pluginsFolder);
-        } catch (IOException ignored) {
-            // Not empty, so it was there before the tests
-        }
     }
 
     @Test
@@ -147,26 +126,37 @@ class TestPluginRobustness {
         assertTrue(pluginManager.isEnabled(STANDALONE));
     }
 
+    /**
+     * Load everything in the folder with a new plugin manager.
+     *
+     * @param seed The seed for the load order.
+     * @return The calls made to the plugins, in order.
+     */
+    private List<String> loadWithSeed(long seed) {
+        PluginManager.destroyInstance();
+        RecordingPlugin.CALLS.clear();
+        pluginManager = PluginManager.getInstance(eventManager);
+        pluginManager.setEnableOnLoad(false);
+        System.setProperty(PluginManager.LOAD_ORDER_SEED_PROPERTY, Long.toString(seed));
+        try {
+            pluginManager.loadAllPlugins(folder.toString());
+        } finally {
+            System.clearProperty(PluginManager.LOAD_ORDER_SEED_PROPERTY);
+        }
+        return List.copyOf(RecordingPlugin.CALLS);
+    }
+
     @Test
     void testLoadOrderSeedIsRepeatable() throws IOException {
         for (int i = 0; i < 10; ++i) {
             PluginJars.write(folder, "Independent" + i, RecordingPlugin.class);
         }
-        System.setProperty(PluginManager.LOAD_ORDER_SEED_PROPERTY, "12345");
-        try {
-            pluginManager.loadAllPlugins(folder.toString());
-            List<String> firstOrder = List.copyOf(RecordingPlugin.CALLS);
 
-            PluginManager.destroyInstance();
-            RecordingPlugin.CALLS.clear();
-            pluginManager = PluginManager.getInstance(eventManager);
-            pluginManager.setEnableOnLoad(false);
-            pluginManager.loadAllPlugins(folder.toString());
+        List<String> firstOrder = loadWithSeed(12_345);
 
-            assertEquals(firstOrder, List.copyOf(RecordingPlugin.CALLS));
-        } finally {
-            System.clearProperty(PluginManager.LOAD_ORDER_SEED_PROPERTY);
-        }
+        assertEquals(10, firstOrder.size());
+        assertEquals(firstOrder, loadWithSeed(12_345));
+        assertNotEquals(firstOrder, loadWithSeed(54_321));
     }
 
     @Test
@@ -235,8 +225,8 @@ class TestPluginRobustness {
             assertEquals("0.0.1", PluginFolder.getLastVersionUsed("Upgradable"));
         } finally {
             PluginManager.destroyInstance();
-            deletePluginFolder("Upgrader");
-            deletePluginFolder("Upgradable");
+            PluginFolders.delete("Upgrader");
+            PluginFolders.delete("Upgradable");
         }
     }
 

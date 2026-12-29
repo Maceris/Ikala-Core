@@ -147,9 +147,7 @@ class TestCompileDiagnostics {
 
         List<String> tags = new ArrayList<>();
         runtime.setYieldHandler((script, tag) -> tags.add(tag));
-        while (!runtime.hasTerminated()) {
-            runtime.step();
-        }
+        ScriptTestHelper.runToEnd(runtime);
 
         Assertions.assertEquals(2, tags.size());
         Assertions.assertEquals("Dialogue", tags.get(0));

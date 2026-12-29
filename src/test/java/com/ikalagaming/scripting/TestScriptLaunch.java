@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -25,12 +24,6 @@ import java.util.Optional;
  * runner thread.
  */
 class TestScriptLaunch {
-
-    /** How long to wait for the runner to do something. */
-    private static final Duration TIMEOUT = Duration.ofSeconds(5);
-
-    /** How long to watch for something that should not happen. */
-    private static final Duration QUIET_PERIOD = Duration.ofMillis(300);
 
     /** The owner of scripts started by these tests. */
     private static final String OWNER = "launch-test";
@@ -82,31 +75,8 @@ class TestScriptLaunch {
      */
     private void awaitParked(@NonNull ScriptRuntime runtime, @NonNull String tag) {
         Awaitility.await()
-                .atMost(TestScriptLaunch.TIMEOUT)
+                .atMost(ScriptTestHelper.TIMEOUT)
                 .until(() -> tag.equals(ScriptManager.getYieldedScripts().get(runtime)));
-    }
-
-    /**
-     * Wait until the output exactly matches the expected values.
-     *
-     * @param expected The expected output.
-     */
-    private void awaitOutput(String... expected) {
-        Awaitility.await()
-                .atMost(TestScriptLaunch.TIMEOUT)
-                .until(() -> List.of(expected).equals(List.copyOf(DebugMethods.getOutput())));
-    }
-
-    /**
-     * Check that the output stays exactly the expected values for a while.
-     *
-     * @param expected The expected output.
-     */
-    private void assertOutputStays(String... expected) {
-        Awaitility.await()
-                .during(TestScriptLaunch.QUIET_PERIOD)
-                .atMost(TestScriptLaunch.QUIET_PERIOD.multipliedBy(4))
-                .until(() -> List.of(expected).equals(List.copyOf(DebugMethods.getOutput())));
     }
 
     /** A targeted resume delivers its value to the script's await. */
@@ -115,7 +85,7 @@ class TestScriptLaunch {
         final ScriptRuntime runtime = start("int c = await(\"pick\"); TEST_printInt(c);");
         awaitParked(runtime, "pick");
         ScriptManager.resume(runtime, "pick", 9);
-        awaitOutput("9");
+        ScriptTestHelper.awaitOutput("9");
     }
 
     /** A targeted resume that arrives before the await is kept, so it isn't missed. */
@@ -125,7 +95,7 @@ class TestScriptLaunch {
         awaitParked(runtime, "");
         ScriptManager.resume(runtime, "pick", 3);
         ScriptManager.resume();
-        awaitOutput("3");
+        ScriptTestHelper.awaitOutput("3");
     }
 
     /** A targeted resume only resumes that script. */
@@ -137,11 +107,11 @@ class TestScriptLaunch {
         awaitParked(second, "pick");
 
         ScriptManager.resume(first, "pick", 1);
-        awaitOutput("1");
-        assertOutputStays("1");
+        ScriptTestHelper.awaitOutput("1");
+        ScriptTestHelper.assertOutputStays("1");
 
         ScriptManager.resume(second, "pick", 2);
-        awaitOutput("1", "102");
+        ScriptTestHelper.awaitOutput("1", "102");
     }
 
     /** A broadcast resume gives its value to every script waiting on the tag. */
@@ -152,7 +122,7 @@ class TestScriptLaunch {
         awaitParked(first, "all");
         awaitParked(second, "all");
         ScriptManager.resume("all", 4);
-        awaitOutput("4", "4");
+        ScriptTestHelper.awaitOutput("4", "4");
     }
 
     /** A broadcast with nobody waiting is dropped, as it always was. */
@@ -163,10 +133,10 @@ class TestScriptLaunch {
         ScriptManager.resume("pick", 1);
         ScriptManager.resume();
         awaitParked(runtime, "pick");
-        assertOutputStays();
+        ScriptTestHelper.assertOutputStays();
 
         ScriptManager.resume("pick", 2);
-        awaitOutput("2");
+        ScriptTestHelper.awaitOutput("2");
     }
 
     /** Scripts can start at a label. */
@@ -179,7 +149,7 @@ class TestScriptLaunch {
                                 .owner(TestScriptLaunch.OWNER)
                                 .at("next"));
         Assertions.assertTrue(runtime.isPresent());
-        awaitOutput("b");
+        ScriptTestHelper.awaitOutput("b");
     }
 
     /** An unknown entry label fails to start. */
@@ -202,7 +172,7 @@ class TestScriptLaunch {
                                         .owner(TestScriptLaunch.OWNER)
                                         .global("event", "clicked"))
                         .isPresent());
-        awaitOutput("clicked");
+        ScriptTestHelper.awaitOutput("clicked");
     }
 
     /** Provided globals are made for the plugin that owns each script. */
@@ -210,7 +180,7 @@ class TestScriptLaunch {
     void testProvidedGlobalPerOwner() {
         ScriptManager.registerGlobal("who", "provider", owner -> "made for " + owner);
         start("TEST_printString(who);");
-        awaitOutput("made for " + TestScriptLaunch.OWNER);
+        ScriptTestHelper.awaitOutput("made for " + TestScriptLaunch.OWNER);
     }
 
     /** A global can't be registered twice, or over a standard class. */
@@ -252,7 +222,7 @@ class TestScriptLaunch {
 
         ScriptManager.terminateAllOwnedBy(TestScriptLaunch.OWNER);
         ScriptManager.resume(other.get(), "keep", 5);
-        awaitOutput("5");
+        ScriptTestHelper.awaitOutput("5");
     }
 
     /**
@@ -268,7 +238,7 @@ class TestScriptLaunch {
         Assertions.assertTrue(
                 ScriptManager.start(ScriptLaunch.file(file).owner(TestScriptLaunch.OWNER))
                         .isPresent());
-        awaitOutput("one");
+        ScriptTestHelper.awaitOutput("one");
 
         Files.writeString(file, "TEST_printString(\"two\");");
         // File times can be coarse, so make sure the change is visible
@@ -277,6 +247,6 @@ class TestScriptLaunch {
         Assertions.assertTrue(
                 ScriptManager.start(ScriptLaunch.file(file).owner(TestScriptLaunch.OWNER))
                         .isPresent());
-        awaitOutput("one", "two");
+        ScriptTestHelper.awaitOutput("one", "two");
     }
 }

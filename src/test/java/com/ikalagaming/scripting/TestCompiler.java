@@ -9,8 +9,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.DoubleBinaryOperator;
-import java.util.function.IntBinaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -28,9 +26,6 @@ class TestCompiler {
     private static final double[][] DOUBLE_PAIRS = {
         {7.5, 2.5}, {-1.25, 0.5}, {2.5, 7.5}, {3.0, 3.0}
     };
-
-    /** The arithmetic operators. */
-    private static final String[] ARITHMETIC = {"+", "-", "*", "/", "%"};
 
     /** Clear out recorded output. */
     @AfterEach
@@ -51,135 +46,109 @@ class TestCompiler {
         ScriptTestHelper.assertOutput(program, expected);
     }
 
+    /**
+     * Two programs that print what an operator gives: with constants, which are folded, and with
+     * variables, which aren't.
+     *
+     * @param cases Where to add them.
+     * @param type The type of the operands.
+     * @param printer The debug method that prints the result.
+     * @param a The first operand.
+     * @param operator The operator.
+     * @param b The second operand.
+     * @param expected What Java gives.
+     */
+    private static void addOperation(
+            List<Arguments> cases,
+            String type,
+            String printer,
+            Object a,
+            String operator,
+            Object b,
+            Object expected) {
+        // Parentheses so negative values are parsed as unary minus
+        cases.add(
+                ScriptTestHelper.output(
+                        "%s((%s) %s (%s));".formatted(printer, a, operator, b),
+                        String.valueOf(expected)));
+        cases.add(
+                ScriptTestHelper.output(
+                        "%s a = %s; %s b = %s; %s(a %s b);"
+                                .formatted(type, a, type, b, printer, operator),
+                        String.valueOf(expected)));
+    }
+
+    /**
+     * Programs that compare numbers: printing the result, and branching on it.
+     *
+     * @param cases Where to add them.
+     * @param a The first operand.
+     * @param operator The operator.
+     * @param b The second operand.
+     * @param expected What Java gives.
+     */
+    private static void addComparison(
+            List<Arguments> cases, int a, String operator, int b, boolean expected) {
+        addOperation(cases, "int", "TEST_printBool", a, operator, b, expected);
+        cases.add(
+                ScriptTestHelper.output(
+                        "if ((%s) %s (%s)) TEST_printBool(true); else TEST_printBool(false);"
+                                .formatted(a, operator, b),
+                        String.valueOf(expected)));
+    }
+
     static Stream<Arguments> constantFolding() {
-        List<Arguments> cases = new ArrayList<>();
-
-        final IntBinaryOperator[] intFunctions = {
-            (a, b) -> a + b, (a, b) -> a - b, (a, b) -> a * b, (a, b) -> a / b, (a, b) -> a % b,
-        };
-        final DoubleBinaryOperator[] doubleFunctions = {
-            (a, b) -> a + b, (a, b) -> a - b, (a, b) -> a * b, (a, b) -> a / b, (a, b) -> a % b,
-        };
-        for (int op = 0; op < TestCompiler.ARITHMETIC.length; ++op) {
-            final String operator = TestCompiler.ARITHMETIC[op];
-            for (int[] pair : TestCompiler.INT_PAIRS) {
-                final String expected =
-                        String.valueOf(intFunctions[op].applyAsInt(pair[0], pair[1]));
-                // Parentheses so negative values are parsed as unary minus
-                cases.add(
-                        ScriptTestHelper.output(
-                                "TEST_printInt(("
-                                        + pair[0]
-                                        + ") "
-                                        + operator
-                                        + " ("
-                                        + pair[1]
-                                        + "));",
-                                expected));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "int a = "
-                                        + pair[0]
-                                        + "; int b = "
-                                        + pair[1]
-                                        + "; TEST_printInt(a "
-                                        + operator
-                                        + " b);",
-                                expected));
-            }
-            for (double[] pair : TestCompiler.DOUBLE_PAIRS) {
-                final String expected =
-                        String.valueOf(doubleFunctions[op].applyAsDouble(pair[0], pair[1]));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "TEST_printDouble(("
-                                        + pair[0]
-                                        + ") "
-                                        + operator
-                                        + " ("
-                                        + pair[1]
-                                        + "));",
-                                expected));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "double a = "
-                                        + pair[0]
-                                        + "; double b = "
-                                        + pair[1]
-                                        + "; TEST_printDouble(a "
-                                        + operator
-                                        + " b);",
-                                expected));
-            }
-        }
-
-        final String[] relations = {"<", "<=", ">", ">=", "==", "!="};
+        final List<Arguments> cases = new ArrayList<>();
         for (int[] pair : TestCompiler.INT_PAIRS) {
             final int a = pair[0];
             final int b = pair[1];
-            final boolean[] results = {a < b, a <= b, a > b, a >= b, a == b, a != b};
-            for (int op = 0; op < relations.length; ++op) {
-                final String operator = relations[op];
-                final String expected = String.valueOf(results[op]);
-                cases.add(
-                        ScriptTestHelper.output(
-                                "TEST_printBool((" + a + ") " + operator + " (" + b + "));",
-                                expected));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "int a = "
-                                        + a
-                                        + "; int b = "
-                                        + b
-                                        + "; TEST_printBool(a "
-                                        + operator
-                                        + " b);",
-                                expected));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "if (("
-                                        + a
-                                        + ") "
-                                        + operator
-                                        + " ("
-                                        + b
-                                        + ")) TEST_printBool(true); else TEST_printBool(false);",
-                                expected));
-            }
+            addOperation(cases, "int", "TEST_printInt", a, "+", b, a + b);
+            addOperation(cases, "int", "TEST_printInt", a, "-", b, a - b);
+            addOperation(cases, "int", "TEST_printInt", a, "*", b, a * b);
+            addOperation(cases, "int", "TEST_printInt", a, "/", b, a / b);
+            addOperation(cases, "int", "TEST_printInt", a, "%", b, a % b);
+            addComparison(cases, a, "<", b, a < b);
+            addComparison(cases, a, "<=", b, a <= b);
+            addComparison(cases, a, ">", b, a > b);
+            addComparison(cases, a, ">=", b, a >= b);
+            addComparison(cases, a, "==", b, a == b);
+            addComparison(cases, a, "!=", b, a != b);
         }
-        for (String operator : relations) {
-            final boolean sameIsTrue =
-                    "<=".equals(operator) || ">=".equals(operator) || "==".equals(operator);
+        for (double[] pair : TestCompiler.DOUBLE_PAIRS) {
+            final double a = pair[0];
+            final double b = pair[1];
+            addOperation(cases, "double", "TEST_printDouble", a, "+", b, a + b);
+            addOperation(cases, "double", "TEST_printDouble", a, "-", b, a - b);
+            addOperation(cases, "double", "TEST_printDouble", a, "*", b, a * b);
+            addOperation(cases, "double", "TEST_printDouble", a, "/", b, a / b);
+            addOperation(cases, "double", "TEST_printDouble", a, "%", b, a % b);
+        }
+        for (String operator : List.of("<", "<=", ">", ">=", "==", "!=")) {
             cases.add(
                     ScriptTestHelper.output(
-                            "int x = 4; TEST_printBool(x " + operator + " x);",
-                            String.valueOf(sameIsTrue)));
+                            "int x = 4; TEST_printBool(x %s x);".formatted(operator),
+                            String.valueOf(List.of("<=", ">=", "==").contains(operator))));
             // NaN is not equal to anything, including itself
             cases.add(
                     ScriptTestHelper.output(
-                            "double x = 0.0 / 0.0; TEST_printBool(x " + operator + " x);",
+                            "double x = 0.0 / 0.0; TEST_printBool(x %s x);".formatted(operator),
                             String.valueOf("!=".equals(operator))));
         }
-
-        final boolean[] booleans = {true, false};
-        for (boolean a : booleans) {
-            for (boolean b : booleans) {
+        for (boolean a : new boolean[] {true, false}) {
+            for (boolean b : new boolean[] {true, false}) {
+                final String and = String.valueOf(a && b);
+                final String or = String.valueOf(a || b);
+                cases.add(
+                        ScriptTestHelper.output("TEST_printBool(%s && %s);".formatted(a, b), and));
+                cases.add(ScriptTestHelper.output("TEST_printBool(%s || %s);".formatted(a, b), or));
                 cases.add(
                         ScriptTestHelper.output(
-                                "TEST_printBool(" + a + " && " + b + ");", String.valueOf(a && b)));
+                                "boolean v = %s; TEST_printBool(v && %s);".formatted(a, b), and));
                 cases.add(
                         ScriptTestHelper.output(
-                                "TEST_printBool(" + a + " || " + b + ");", String.valueOf(a || b)));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "boolean v = " + a + "; TEST_printBool(v && " + b + ");",
-                                String.valueOf(a && b)));
-                cases.add(
-                        ScriptTestHelper.output(
-                                "boolean v = " + a + "; TEST_printBool(" + b + " || v);",
-                                String.valueOf(b || a)));
+                                "boolean v = %s; TEST_printBool(%s || v);".formatted(a, b), or));
             }
-            cases.add(ScriptTestHelper.output("TEST_printBool(!" + a + ");", String.valueOf(!a)));
+            cases.add(ScriptTestHelper.output("TEST_printBool(!%s);".formatted(a), "" + !a));
         }
         return cases.stream();
     }

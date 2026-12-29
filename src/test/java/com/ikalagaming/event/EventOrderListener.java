@@ -1,13 +1,11 @@
 package com.ikalagaming.event;
 
-import org.junit.jupiter.api.Assertions;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Map.Entry;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * Listens for events in different orders to see how they get called.
+ * Listens for an event at every order, and notes the orders it is called in.
  *
  * @author Ches Burks
  */
@@ -20,128 +18,50 @@ public class EventOrderListener implements Listener {
      */
     public static class SimpleEvent extends Event {}
 
-    /** Whether a listener of each order has been called or not. */
-    private Map<Order, Boolean> called;
-
-    /** Set up for handing listeners. */
-    public EventOrderListener() {
-        this.called = new HashMap<>();
-        for (Order o : Order.values()) {
-            this.called.put(o, false);
-        }
-    }
+    /** The order of each handler called so far. */
+    private final List<Order> called = Collections.synchronizedList(new ArrayList<>());
 
     /**
-     * Listen at the default order.
+     * The order of each handler called so far.
      *
-     * @param event The event.
+     * @return A copy, the first called first.
      */
+    public List<Order> getCalled() {
+        return List.copyOf(called);
+    }
+
     @EventHandler(order = Order.DEFAULT)
     private void defaultOrder(SimpleEvent event) {
-        Assertions.assertTrue(this.called.get(Order.EARLIEST));
-        Assertions.assertTrue(this.called.get(Order.EARLY));
-        Assertions.assertFalse(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.DEFAULT, true);
+        called.add(Order.DEFAULT);
     }
 
-    /**
-     * Listen at the default order, without specifying order.
-     *
-     * @param event The event.
-     */
     @EventHandler
-    private void defaultOrderAndArgs(SimpleEvent event) {
-        Assertions.assertTrue(this.called.get(Order.EARLIEST));
-        Assertions.assertTrue(this.called.get(Order.EARLY));
-        Assertions.assertFalse(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.DEFAULT, true);
+    private void unspecifiedOrder(SimpleEvent event) {
+        called.add(Order.DEFAULT);
     }
 
-    /**
-     * Listen at the earliest order.
-     *
-     * @param event The event.
-     */
     @EventHandler(order = Order.EARLIEST)
     private void earliest(SimpleEvent event) {
-        Assertions.assertFalse(this.called.get(Order.EARLIEST));
-        Assertions.assertFalse(this.called.get(Order.EARLY));
-        Assertions.assertFalse(this.called.get(Order.DEFAULT));
-        Assertions.assertFalse(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.EARLIEST, true);
+        called.add(Order.EARLIEST);
     }
 
-    /**
-     * Listen at the early order.
-     *
-     * @param event The event.
-     */
     @EventHandler(order = Order.EARLY)
     private void early(SimpleEvent event) {
-        Assertions.assertTrue(this.called.get(Order.EARLIEST));
-        Assertions.assertFalse(this.called.get(Order.EARLY));
-        Assertions.assertFalse(this.called.get(Order.DEFAULT));
-        Assertions.assertFalse(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.EARLY, true);
+        called.add(Order.EARLY);
     }
 
-    /**
-     * Checks if every listener has been called.
-     *
-     * @return If every order valued listener got called.
-     */
-    public boolean isEverythingCalled() {
-        // check all values are true
-        return this.called.entrySet().stream().allMatch(Entry::getValue);
-    }
-
-    /**
-     * Listen at the late order.
-     *
-     * @param event The event.
-     */
     @EventHandler(order = Order.LATE)
     private void late(SimpleEvent event) {
-        Assertions.assertTrue(this.called.get(Order.EARLIEST));
-        Assertions.assertTrue(this.called.get(Order.EARLY));
-        Assertions.assertTrue(this.called.get(Order.DEFAULT));
-        Assertions.assertFalse(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.LATE, true);
+        called.add(Order.LATE);
     }
 
-    /**
-     * Listen at the latest order.
-     *
-     * @param event The event.
-     */
     @EventHandler(order = Order.LATEST)
     private void latest(SimpleEvent event) {
-        Assertions.assertTrue(this.called.get(Order.EARLIEST));
-        Assertions.assertTrue(this.called.get(Order.EARLY));
-        Assertions.assertTrue(this.called.get(Order.DEFAULT));
-        Assertions.assertTrue(this.called.get(Order.LATE));
-        Assertions.assertFalse(this.called.get(Order.LATEST));
-        Assertions.assertFalse(this.called.get(Order.MONITOR));
-        this.called.put(Order.LATEST, true);
+        called.add(Order.LATEST);
     }
 
-    /**
-     * Listen at the monitor order.
-     *
-     * @param event The event.
-     */
     @EventHandler(order = Order.MONITOR)
     private void monitor(SimpleEvent event) {
-        this.called.put(Order.MONITOR, true);
+        called.add(Order.MONITOR);
     }
 }
